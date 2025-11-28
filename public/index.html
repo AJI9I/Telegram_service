@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram Service - Управление</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; padding: 20px 0; }
+        .container { max-width: 1200px; }
+        .status-badge { font-size: 0.9rem; padding: 0.5rem 1rem; }
+        .chat-list { max-height: 400px; overflow-y: auto; }
+        .chat-item { cursor: pointer; transition: background-color 0.2s; }
+        .chat-item:hover { background-color: #f0f0f0; }
+        .chat-item.selected { background-color: #d4edda; }
+        .loading { display: inline-block; width: 20px; height: 20px; border: 3px solid #f3f3f3; border-top: 3px solid #3498db; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .logs-container { height: 400px; overflow-y: auto; background-color: #1e1e1e; color: #d4d4d4; font-family: 'Courier New', monospace; font-size: 0.85rem; padding: 15px; border-radius: 0 0 8px 8px; scroll-behavior: auto; }
+        .log-entry { margin-bottom: 5px; padding: 3px 0; border-bottom: 1px solid #2d2d2d; }
+        .log-level-info { color: #4ec9b0; }
+        .log-level-warn { color: #dcdcaa; }
+        .log-level-error { color: #f48771; }
+        .chat-list-item {
+            padding: 8px 12px;
+            margin-bottom: 5px;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            background-color: #fff;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        .chat-list-item:hover {
+            background-color: #f8f9fa;
+        }
+        .chat-list-item.selected {
+            background-color: #d4edda;
+            border-color: #28a745;
+        }
+        .chat-list-item input[type="checkbox"] {
+            margin-right: 8px;
+        }
+        .chat-list-item .chat-name {
+            font-weight: 500;
+        }
+        .chat-list-item .chat-id {
+            font-size: 0.85rem;
+            color: #6c757d;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="row mb-4">
+            <div class="col-12">
+                <h1 class="mb-0"><i class="bi bi-telegram text-primary"></i> Telegram Service</h1>
+                <p class="text-muted">Управление мониторингом сообщений</p>
+            </div>
+        </div>
+
+        <!-- Статус подключения -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-info-circle"></i> Статус</h5>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="refreshStatus()">
+                            <i class="bi bi-arrow-clockwise"></i> Обновить
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <strong>Статус подключения:</strong>
+                                <span id="connectionStatus" class="badge status-badge ms-2">
+                                    <span class="loading"></span> Загрузка...
+                                </span>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <strong>Пользователь:</strong>
+                                <span id="botInfo" class="ms-2 text-muted">-</span>
+                            </div>
+                        </div>
+                        <div id="authContainer" style="display: none;">
+                            <hr>
+                            <h6 class="mb-3">Авторизация Telegram</h6>
+                            
+                            <!-- Форма отправки номера телефона -->
+                            <div id="phoneForm" class="mb-3">
+                                <div class="mb-3">
+                                    <label for="phoneNumber" class="form-label">Номер телефона</label>
+                                    <input type="text" class="form-control" id="phoneNumber" placeholder="+79991234567" required onkeypress="if(event.key==='Enter') sendAuthCode()">
+                                    <small class="form-text text-muted">Формат: +79991234567</small>
+                                </div>
+                                <button class="btn btn-primary" onclick="sendAuthCode()">
+                                    <i class="bi bi-send"></i> Отправить код
+                                </button>
+                                <div class="mt-2">
+                                    <small class="text-muted">
+                                        <i class="bi bi-info-circle"></i> Получите API credentials на 
+                                        <a href="https://my.telegram.org/auth" target="_blank">my.telegram.org</a>
+                                    </small>
+                                </div>
+                            </div>
+                            
+                            <!-- Форма ввода кода -->
+                            <div id="codeForm" class="mb-3" style="display: none;">
+                                <div class="alert alert-info">
+                                    <i class="bi bi-info-circle"></i> Код подтверждения отправлен в Telegram. Введите его ниже.
+                                </div>
+                                <div class="mb-3">
+                                    <label for="authCode" class="form-label">Код подтверждения</label>
+                                    <input type="text" class="form-control" id="authCode" placeholder="12345" maxlength="10" required onkeypress="if(event.key==='Enter') confirmAuthCode()">
+                                </div>
+                                <button class="btn btn-success" onclick="confirmAuthCode()">
+                                    <i class="bi bi-check-circle"></i> Подтвердить
+                                </button>
+                                <button class="btn btn-outline-secondary ms-2" onclick="refreshStatus()">
+                                    <i class="bi bi-arrow-clockwise"></i> Обновить
+                                </button>
+                            </div>
+                            
+                            <!-- Форма ввода пароля 2FA -->
+                            <div id="passwordForm" class="mb-3" style="display: none;">
+                                <div class="alert alert-warning">
+                                    <i class="bi bi-shield-lock"></i> Требуется пароль двухфакторной аутентификации
+                                </div>
+                                <div class="mb-3">
+                                    <label for="authPassword" class="form-label">Пароль 2FA</label>
+                                    <input type="password" class="form-control" id="authPassword" placeholder="Введите пароль" required onkeypress="if(event.key==='Enter') confirmAuthPassword()">
+                                </div>
+                                <button class="btn btn-warning" onclick="confirmAuthPassword()">
+                                    <i class="bi bi-shield-check"></i> Подтвердить пароль
+                                </button>
+                                <button class="btn btn-outline-secondary ms-2" onclick="refreshStatus()">
+                                    <i class="bi bi-arrow-clockwise"></i> Обновить
+                                </button>
+                            </div>
+                            
+                            <div id="authError" class="alert alert-danger" style="display: none;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Настройки API -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header"><h5 class="mb-0"><i class="bi bi-gear"></i> Настройки API</h5></div>
+                    <div class="card-body">
+                        <form id="apiConfigForm">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label for="apiUrl" class="form-label">API URL</label>
+                                    <input type="text" class="form-control" id="apiUrl" placeholder="http://localhost:8050" required>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label for="apiEndpoint" class="form-label">API Endpoint</label>
+                                    <input type="text" class="form-control" id="apiEndpoint" placeholder="/api/webhook/telegram" required>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="apiKey" class="form-label">API Key (опционально)</label>
+                                <input type="text" class="form-control" id="apiKey" placeholder="your-api-key">
+                            </div>
+                            <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> Сохранить</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Группы и личные чаты -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-people"></i> Группы</h5>
+                        <div>
+                            <a href="/groups.html" class="btn btn-sm btn-primary me-2">
+                                <i class="bi bi-table"></i> Выбрать группы
+                            </a>
+                            <button class="btn btn-sm btn-outline-primary" onclick="refreshChats()">
+                                <i class="bi bi-arrow-clockwise"></i> Обновить список
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="monitorAllGroups" onchange="toggleMonitorAllGroups()">
+                            <label class="form-check-label" for="monitorAllGroups">Мониторить все группы</label>
+                        </div>
+                        <div id="groupsListContainer">
+                            <div class="text-center text-muted py-3">
+                                <div class="loading"></div> Загрузка списка групп...
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <label class="form-label">Или введите ID групп вручную (через запятую):</label>
+                            <textarea class="form-control" id="groupsInput" rows="3" placeholder="-1001234567890,-1009876543210"></textarea>
+                        </div>
+                        <button class="btn btn-success w-100 mt-3" onclick="saveGroupsConfig()"><i class="bi bi-save"></i> Сохранить</button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-person"></i> Личные чаты</h5>
+                        <button class="btn btn-sm btn-outline-primary" onclick="refreshChats()">
+                            <i class="bi bi-arrow-clockwise"></i> Обновить список
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="monitorAllPersonal" onchange="toggleMonitorAllPersonal()">
+                            <label class="form-check-label" for="monitorAllPersonal">Мониторить все личные чаты</label>
+                        </div>
+                        <div id="personalChatsListContainer">
+                            <div class="text-center text-muted py-3">
+                                <div class="loading"></div> Загрузка списка чатов...
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <label class="form-label">Или введите ID чатов вручную (через запятую):</label>
+                            <textarea class="form-control" id="personalChatsInput" rows="3" placeholder="123456789,987654321"></textarea>
+                        </div>
+                        <button class="btn btn-success w-100 mt-3" onclick="savePersonalConfig()"><i class="bi bi-save"></i> Сохранить</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Статистика -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="bi bi-bar-chart"></i> Статистика обработки сообщений</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row text-center">
+                            <div class="col-md-3 mb-3">
+                                <div class="card bg-primary text-white">
+                                    <div class="card-body">
+                                        <h6>Получено</h6>
+                                        <h3 id="statsReceived">0</h3>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card bg-success text-white">
+                                    <div class="card-body">
+                                        <h6>Обработано</h6>
+                                        <h3 id="statsProcessed">0</h3>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card bg-warning text-white">
+                                    <div class="card-body">
+                                        <h6>Отфильтровано</h6>
+                                        <h3 id="statsFiltered">0</h3>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <div class="card bg-danger text-white">
+                                    <div class="card-body">
+                                        <h6>Ошибок</h6>
+                                        <h3 id="statsErrors">0</h3>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-center text-muted">
+                            <small>Обновляется каждые 5 секунд</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Логи (только ошибки и проверка связи) -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-terminal"></i> Логи (ошибки и проверка связи с бэкендом)</h5>
+                        <div>
+                            <button class="btn btn-sm btn-outline-primary me-2" id="autoScrollBtn" onclick="toggleAutoScroll()" title="Автоматически прокручивать к новым логам">
+                                <i class="bi bi-arrow-down-circle"></i> <span id="autoScrollText">Автоскролл: ВКЛ</span>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger me-2" onclick="clearLogs()"><i class="bi bi-trash"></i> Очистить</button>
+                            <button class="btn btn-sm btn-outline-secondary" onclick="refreshLogs()"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="logsContainer" class="logs-container"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Логи отправленных сообщений в бэкенд -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-send"></i> Отправленные сообщения в бэкенд</h5>
+                        <div>
+                            <button class="btn btn-sm btn-outline-primary me-2" id="autoScrollSentBtn" onclick="toggleAutoScrollSent()" title="Автоматически прокручивать к новым сообщениям">
+                                <i class="bi bi-arrow-down-circle"></i> <span id="autoScrollSentText">Автоскролл: ВКЛ</span>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger me-2" onclick="clearSentMessages()"><i class="bi bi-trash"></i> Очистить</button>
+                            <button class="btn btn-sm btn-outline-secondary" onclick="refreshSentMessages()"><i class="bi bi-arrow-clockwise"></i> Обновить</button>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div id="sentMessagesContainer" class="logs-container"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Тестовое сообщение -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="bi bi-chat-dots"></i> Тестовое сообщение</h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted">Введите сообщение для тестирования определения оборудования для майнинга. Сообщение будет обработано так же, как если бы оно пришло из Telegram.</p>
+                        <form id="testMessageForm" onsubmit="sendTestMessage(event)">
+                            <div class="mb-3">
+                                <label for="testMessageContent" class="form-label">Текст сообщения</label>
+                                <textarea class="form-control" id="testMessageContent" rows="5" placeholder="Введите текст сообщения из Telegram..." required></textarea>
+                                <small class="form-text text-muted">Например: "M30S++ 102 — 250u\nM30S++ 104 — 260u"</small>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-4 mb-3">
+                                    <label for="testChatName" class="form-label">Название чата (опционально)</label>
+                                    <input type="text" class="form-control" id="testChatName" placeholder="Test Group" value="Test Group">
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <label for="testSenderName" class="form-label">Имя отправителя (опционально)</label>
+                                    <input type="text" class="form-control" id="testSenderName" placeholder="Test User" value="Test User">
+                                </div>
+                                <div class="col-md-4 mb-3">
+                                    <label for="testChatId" class="form-label">ID чата (опционально)</label>
+                                    <input type="text" class="form-control" id="testChatId" placeholder="-1000000000000" value="-1000000000000">
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary" id="testMessageBtn">
+                                <i class="bi bi-send"></i> Отправить на обработку
+                            </button>
+                        </form>
+                        <div id="testMessageResult" class="mt-3" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
+
